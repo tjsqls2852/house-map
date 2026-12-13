@@ -78,6 +78,7 @@
   #cmp .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #cmp .short { white-space: nowrap; }
   #cmp .long { min-width: 220px; max-width: 300px; white-space: pre-wrap; word-break: break-word; }
+  #cmp .mid { min-width: 150px; max-width: 190px; white-space: pre-wrap; word-break: keep-all; }
   #cmp tbody tr:hover > * { background: var(--bg); }
   #cmp td[contenteditable] { cursor: text; }
   #cmp td[contenteditable]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -304,10 +305,11 @@ function closeDetail() {
 }
 
 // ===== 비교표 =====
-// 비교용 값은 문서의 cmp 안에 저장. num: 숫자 칸(정렬·입력 모두 숫자), long: 긴 글 칸
+// 비교용 값은 문서의 cmp 안에 저장. num: 숫자 칸(정렬·입력 모두 숫자), mid·long: 줄바꿈되는 글 칸
 const COLS = [
   { key: "price", label: "가격" },
   { key: "fee", label: "관리비(만원)", num: true },
+  { key: "feeIncl", label: "관리비 포함 항목", mid: true },
   { key: "station", label: "가까운 역" },
   { key: "walk", label: "역 도보(분)", num: true },
   { key: "walkDist", label: "역 도보거리(m)", num: true },
@@ -392,7 +394,7 @@ function renderTable() {
     tr.append(linkTd);
     for (const c of COLS) {
       const td = document.createElement("td");
-      td.className = c.num ? "num" : c.long ? "long" : "short";
+      td.className = c.num ? "num" : c.long ? "long" : c.mid ? "mid" : "short";
       td.contentEditable = "true";
       td.ariaLabel = `${h.title} ${c.label}`;
       const old = String(cellValue(h, c.key));
