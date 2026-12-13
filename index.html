@@ -60,7 +60,31 @@
   #comments .text { white-space: pre-wrap; word-break: break-word; }
   #commentForm { display: grid; gap: 6px; }
 
+  #tableView { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--panel); }
+  #tableView header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  #tableView h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+  #tableView .msg { flex: 1; }
+  #tableWrap { flex: 1; overflow: auto; }
+  #cmp { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  #cmp th, #cmp td { padding: 8px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    text-align: left; vertical-align: top; background: var(--panel); }
+  #cmp thead th { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--bg); }
+  #cmp thead button { width: 100%; border: none; border-radius: 0; background: none; padding: 9px 10px; font-weight: 500; text-align: inherit; white-space: nowrap; }
+  #cmp tr > :first-child { position: sticky; left: 0; z-index: 1; width: 210px; min-width: 210px; }
+  #cmp thead tr > :first-child { z-index: 3; }
+  #cmp thead button:disabled { color: inherit; cursor: default; }
+  #cmp tbody th button { border: none; background: none; padding: 0; text-align: left; font-weight: 500; }
+  #cmp tbody th button:hover { text-decoration: underline; }
+  #cmp .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #cmp .short { white-space: nowrap; }
+  #cmp .long { min-width: 220px; max-width: 300px; white-space: pre-wrap; word-break: break-word; }
+  #cmp tbody tr:hover > * { background: var(--bg); }
+  #cmp td[contenteditable] { cursor: text; }
+  #cmp td[contenteditable]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #cmp td a { color: var(--accent); white-space: nowrap; }
+
   @media (max-width: 760px) {
+    #cmp tr > :first-child { width: 130px; min-width: 130px; }
     #app { grid-template-columns: 1fr; grid-template-rows: 50% 50%; }
     #map { grid-row: 1; }
     #side { grid-row: 2; border-right: none; border-top: 1px solid var(--line); }
@@ -87,6 +111,7 @@
       <span id="me"></span>
       <button id="logoutBtn">로그아웃</button>
     </header>
+    <button class="primary" id="tableBtn" style="margin:12px 16px 0">표로 비교하기</button>
     <form id="addForm">
       <input id="fUrl" type="url" placeholder="매물 링크 (직방·다방·네이버부동산)" required>
       <input id="fTitle" placeholder="이름 (예: 망원동 투룸)" required>
@@ -99,6 +124,15 @@
   </aside>
   <div id="map"></div>
 </div>
+
+<section id="tableView" hidden>
+  <header>
+    <h1>집 비교표</h1>
+    <p id="tableMsg" class="msg"></p>
+    <button id="mapBtn">지도로 보기</button>
+  </header>
+  <div id="tableWrap"><table id="cmp"><thead></thead><tbody></tbody></table></div>
+</section>
 
 <section id="detail" hidden>
   <button class="close" id="closeBtn" aria-label="닫기">×</button>
@@ -145,6 +179,7 @@ function sourceName(url) {
     if (h.includes("zigbang")) return "직방";
     if (h.includes("dabang")) return "다방";
     if (h.includes("naver")) return "네이버부동산";
+    if (h.includes("peterpanz")) return "피터팬";
     return h;
   } catch { return ""; }
 }
@@ -221,6 +256,8 @@ function render(snap) {
     list.append(li);
   }
 
+  renderTable();
+
   if (!fitted && houses.size) { map.setBounds(bounds); fitted = true; }
 
   const hashId = decodeURIComponent(location.hash.slice(1));
@@ -266,6 +303,141 @@ function closeDetail() {
   document.querySelectorAll("#list li.active").forEach((li) => li.classList.remove("active"));
 }
 
+// ===== 비교표 =====
+// 비교용 값은 문서의 cmp 안에 저장. num: 숫자 칸(정렬·입력 모두 숫자), long: 긴 글 칸
+const COLS = [
+  { key: "price", label: "가격" },
+  { key: "fee", label: "관리비(만원)", num: true },
+  { key: "station", label: "가까운 역" },
+  { key: "dist", label: "역 직선거리(m)", num: true },
+  { key: "walk", label: "역 도보(분)", num: true },
+  { key: "area", label: "전용면적(㎡)", num: true },
+  { key: "rooms", label: "방", num: true },
+  { key: "baths", label: "욕실", num: true },
+  { key: "floor", label: "층" },
+  { key: "year", label: "준공", num: true },
+  { key: "parking", label: "주차" },
+  { key: "options", label: "옵션", long: true },
+  { key: "movein", label: "입주" },
+  { key: "loan", label: "대출·보증보험", long: true },
+  { key: "caution", label: "확인할 점", long: true },
+];
+const HEAD = [{ key: "title", label: "집" }, { label: "링크" }, ...COLS];
+let sort = { key: null, dir: 1 };
+
+// "전세 5억 5,000" → 55000 (만원). 월세 "1000/80"은 보증금 기준
+function priceNum(text) {
+  const t = (text || "").replace(/,/g, "");
+  const eok = t.match(/(\d+(?:\.\d+)?)\s*억/);
+  const man = (eok ? t.slice(eok.index + eok[0].length) : t).match(/^\D*?(\d+(?:\.\d+)?)/);
+  if (!eok && !man) return null;
+  return Math.round((eok ? +eok[1] : 0) * 10000 + (man ? +man[1] : 0));
+}
+
+function nearestStation(lat, lng) {
+  return new Promise((resolve) => {
+    places.categorySearch("SW8", (r, s) => {
+      resolve(s === kakao.maps.services.Status.OK ? { station: r[0].place_name, dist: +r[0].distance } : {});
+    }, { location: new kakao.maps.LatLng(lat, lng), radius: 3000, sort: kakao.maps.services.SortBy.DISTANCE });
+  });
+}
+
+const cellValue = (h, key) => (key === "title" || key === "price" ? h[key] : h.cmp?.[key]) ?? "";
+
+function renderTable() {
+  const tbody = $("cmp").tBodies[0];
+  if (tbody.contains(document.activeElement) && document.activeElement.isContentEditable) return; // 입력 중엔 다시 안 그림
+
+  // 제목 줄은 한 번만 만들고 글자만 바꿈. 매번 새로 만들면 칸 수정 직후 누른 클릭이 사라짐
+  if (!$("cmp").tHead.rows.length) {
+    const head = $("cmp").tHead.insertRow();
+    for (const c of HEAD) {
+      const th = document.createElement("th"); th.scope = "col";
+      if (c.num) th.className = "num";
+      const b = document.createElement("button");
+      b.textContent = c.label;
+      if (c.key) b.onclick = () => { sort = { key: c.key, dir: sort.key === c.key ? -sort.dir : 1 }; renderTable(); };
+      else b.disabled = true;
+      th.append(b); head.append(th);
+    }
+  }
+  [...$("cmp").tHead.rows[0].cells].forEach((th, i) => {
+    const on = HEAD[i].key && sort.key === HEAD[i].key;
+    th.ariaSort = on ? (sort.dir > 0 ? "ascending" : "descending") : "none";
+    th.firstChild.textContent = HEAD[i].label + (on ? (sort.dir > 0 ? " ▲" : " ▼") : "");
+  });
+
+  const rows = [...houses];
+  if (sort.key) {
+    const val = (h) => (sort.key === "price" ? priceNum(h.price) : cellValue(h, sort.key));
+    rows.sort(([, a], [, b]) => {
+      const x = val(a), y = val(b), ex = x === "" || x == null, ey = y === "" || y == null;
+      if (ex || ey) return ex - ey; // 빈칸은 항상 아래로
+      return sort.dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko", { numeric: true }));
+    });
+  }
+
+  tbody.replaceChildren(...rows.map(([id, h]) => {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th"); th.scope = "row";
+    const name = document.createElement("button"); name.textContent = h.title;
+    name.onclick = () => openDetail(id);
+    th.append(name); tr.append(th);
+    const linkTd = document.createElement("td");
+    if (/^https:\/\//i.test(h.url)) {
+      const a = document.createElement("a");
+      a.href = h.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = `${sourceName(h.url)} 열기`;
+      linkTd.append(a);
+    }
+    tr.append(linkTd);
+    for (const c of COLS) {
+      const td = document.createElement("td");
+      td.className = c.num ? "num" : c.long ? "long" : "short";
+      td.contentEditable = "true";
+      td.ariaLabel = `${h.title} ${c.label}`;
+      const old = String(cellValue(h, c.key));
+      td.textContent = old;
+      td.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+      td.onkeydown = (e) => {
+        if (e.isComposing) return; // 한글 조합 중 Enter 무시
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); td.blur(); }
+        if (e.key === "Escape") { td.textContent = old; td.blur(); }
+      };
+      td.onblur = () => saveCell(id, c, old, td.innerText.trim());
+      tr.append(td);
+    }
+    return tr;
+  }));
+  const msg = $("tableMsg");
+  if (!msg.classList.contains("err")) msg.textContent = `${houses.size}개 · 제목 줄을 누르면 정렬, 칸을 누르면 수정`;
+}
+
+async function saveCell(id, col, old, text) {
+  const msg = $("tableMsg");
+  msg.className = "msg";
+  if (text !== old) {
+    let v = text;
+    if (col.num && text) {
+      v = Number(text.replace(/,/g, ""));
+      if (!Number.isFinite(v)) {
+        msg.className = "msg err"; msg.textContent = `${col.label} 칸에는 숫자만 넣을 수 있어.`;
+        setTimeout(renderTable); return;
+      }
+    }
+    try {
+      await housesRef.doc(id).update({ [col.key === "price" ? "price" : `cmp.${col.key}`]: v });
+    } catch (e) { msg.className = "msg err"; msg.textContent = "저장 못 했어: " + e.message; }
+  }
+  setTimeout(renderTable); // 입력 중에 밀린 변경 반영
+}
+
+function showTable(on) {
+  $("tableView").hidden = !on;
+  history.replaceState(null, "", location.pathname + (on ? "?view=table" : "") + location.hash);
+}
+$("tableBtn").onclick = () => showTable(true);
+$("mapBtn").onclick = () => showTable(false);
+
 $("addForm").onsubmit = async (e) => {
   e.preventDefault();
   const msg = $("formMsg");
@@ -276,6 +448,7 @@ $("addForm").onsubmit = async (e) => {
   try {
     const address = $("fAddr").value.trim();
     const { lat, lng } = await geocode(address);
+    const cmp = await nearestStation(lat, lng);
     const ref = await housesRef.add({
       url, address, lat, lng,
       title: $("fTitle").value.trim(),
@@ -283,10 +456,11 @@ $("addForm").onsubmit = async (e) => {
       createdBy: auth.currentUser.displayName || auth.currentUser.email,
       createdAt: Date.now(),
       comments: [],
+      cmp,
     });
     e.target.reset();
     msg.textContent = "추가했어.";
-    openId = ref.id;
+    openDetail(ref.id);
   } catch (err) {
     msg.className = "msg err"; msg.textContent = err.message;
   } finally {
@@ -329,7 +503,8 @@ $("logoutBtn").onclick = () => { unsub && unsub(); auth.signOut(); };
 auth.onAuthStateChanged((u) => {
   $("login").hidden = !!u;
   $("app").hidden = !u;
-  if (!u) { $("detail").hidden = true; return; }
+  if (!u) { $("detail").hidden = true; $("tableView").hidden = true; return; }
+  $("tableView").hidden = new URLSearchParams(location.search).get("view") !== "table";
   $("me").textContent = u.displayName || u.email;
   start();
 });
