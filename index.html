@@ -311,7 +311,6 @@ const COLS = [
   { key: "station", label: "가까운 역" },
   { key: "walk", label: "역 도보(분)", num: true },
   { key: "walkDist", label: "역 도보거리(m)", num: true },
-  { key: "dist", label: "역 직선거리(m)", num: true },
   { key: "area", label: "전용면적(㎡)", num: true },
   { key: "rooms", label: "방", num: true },
   { key: "baths", label: "욕실", num: true },
@@ -338,7 +337,7 @@ function priceNum(text) {
 function nearestStation(lat, lng) {
   return new Promise((resolve) => {
     places.categorySearch("SW8", (r, s) => {
-      resolve(s === kakao.maps.services.Status.OK ? { station: r[0].place_name, dist: +r[0].distance } : {});
+      resolve(s === kakao.maps.services.Status.OK ? { station: r[0].place_name } : {});
     }, { location: new kakao.maps.LatLng(lat, lng), radius: 3000, sort: kakao.maps.services.SortBy.DISTANCE });
   });
 }
