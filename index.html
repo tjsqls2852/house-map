@@ -35,6 +35,7 @@
   #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
   #side header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   #side h1 { font-size: 17px; margin: 0; flex: 1; }
+  #listToggle { border: none; background: none; padding: 0; font-weight: 700; pointer-events: none; }
   #me { color: var(--muted); font-size: 12px; }
   #addForm { display: grid; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   #list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
@@ -93,7 +94,13 @@
 
   @media (max-width: 760px) {
     #cmp tr > :first-child { width: 130px; min-width: 130px; }
-    #app { grid-template-columns: 1fr; grid-template-rows: 50% 50%; }
+    #app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+    #app.listOpen { grid-template-rows: 50% 50%; }
+    #app:not(.listOpen) #side > :not(header, #formMsg) { display: none; }
+    #app:not(.listOpen) #side { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    #listToggle { pointer-events: auto; width: 100%; padding: 8px 0; text-align: left; }
+    #listToggle::after { content: " ▲"; font-size: 12px; color: var(--muted); }
+    .listOpen #listToggle::after { content: " ▼"; }
     input, textarea, #cmp td[contenteditable]:focus { font-size: 16px; } /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대함 */
     .toggle { display: block; }
     #addForm:not(.open), #commentForm:not(.open) { display: none; }
@@ -128,7 +135,7 @@
 <div id="app" hidden>
   <aside id="side">
     <header>
-      <h1>우리집 후보</h1>
+      <h1><button id="listToggle" aria-expanded="false" aria-controls="list">우리집 후보</button></h1>
       <span id="me"></span>
       <button id="logoutBtn">로그아웃</button>
     </header>
@@ -219,6 +226,17 @@ for (const [f, b] of [["addForm", "addToggle"], ["commentForm", "commentToggle"]
     setOpen(f, b, on);
     if (on) $(f).querySelector("input, textarea").focus();
   };
+
+// 휴대폰에서 "우리집 후보"를 누르면 목록이 열리고 닫힘. 지도 크기가 바뀌니 지도도 다시 맞춤
+$("listToggle").onclick = () => {
+  const on = $("app").classList.toggle("listOpen");
+  $("listToggle").ariaExpanded = String(on);
+  if (!$("formMsg").classList.contains("err")) $("formMsg").textContent = "";
+  if (!map) return;
+  const center = map.getCenter();
+  map.relayout();
+  map.setCenter(center);
+};
 
 function sourceName(url) {
   try {
