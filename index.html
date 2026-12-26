@@ -33,7 +33,10 @@
 
   #app { height: 100%; display: grid; grid-template-columns: 340px 1fr; }
   #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
-  #side header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  #side header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .pages { flex: 1 0 100%; display: flex; gap: 16px; font-size: 16px; }
+  .pages a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+  .pages a[aria-current] { color: var(--fg); font-weight: 700; border-bottom: 2px solid var(--accent); }
   #side h1 { font-size: 17px; margin: 0; flex: 1; }
   #listToggle { border: none; background: none; padding: 0; font-weight: 700; pointer-events: none; }
   #me { color: var(--muted); font-size: 12px; }
@@ -135,6 +138,10 @@
 <div id="app" hidden>
   <aside id="side">
     <header>
+      <nav class="pages" aria-label="페이지">
+        <a href="index.html" aria-current="page">바로 들어갈 집</a>
+        <a href="notices.html">나중에 들어갈 집</a>
+      </nav>
       <h1><button id="listToggle" aria-expanded="false" aria-controls="list">우리집 후보</button></h1>
       <span id="me"></span>
       <button id="logoutBtn">로그아웃</button>
