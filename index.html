@@ -8,12 +8,12 @@
 <style>
   :root {
     --bg: #f6f7f5; --panel: #ffffff; --fg: #1d2421; --muted: #66706b;
-    --line: #dfe3e0; --accent: #2f6b5a; --accent-fg: #ffffff; --danger: #b3412f;
+    --line: #dfe3e0; --accent: #2f6b5a; --accent-fg: #ffffff; --danger: #b3412f; --new: #b8500f;
     --font: "Noto Sans KR", system-ui, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151a18; --panel: #1d2422; --fg: #e8ece9; --muted: #98a39d;
-      --line: #2e3734; --accent: #6fb39d; --accent-fg: #0f1513; --danger: #e07a66; color-scheme: dark; }
+      --line: #2e3734; --accent: #6fb39d; --accent-fg: #0f1513; --danger: #e07a66; --new: #f0a35e; color-scheme: dark; }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -43,6 +43,13 @@
   #list .t { font-weight: 500; }
   #list .s { color: var(--muted); font-size: 12px; }
   #map { min-height: 0; }
+  .bar { display: flex; gap: 8px; padding: 12px 16px 0; background: var(--panel); }
+  .bar button { flex: 1; }
+  #formMsg { padding: 8px 16px; }
+  #formMsg:empty { display: none; }
+  .new { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--new); color: var(--accent-fg);
+    font-size: 11px; font-weight: 700; line-height: 17px; vertical-align: 1px; }
+  .toggle { display: none; }
 
   #detail { position: fixed; top: 16px; right: 16px; width: 360px; max-height: calc(100% - 32px); overflow-y: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 10px;
@@ -87,9 +94,22 @@
   @media (max-width: 760px) {
     #cmp tr > :first-child { width: 130px; min-width: 130px; }
     #app { grid-template-columns: 1fr; grid-template-rows: 50% 50%; }
+    input, textarea, #cmp td[contenteditable]:focus { font-size: 16px; } /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대함 */
+    .toggle { display: block; }
+    #addForm:not(.open), #commentForm:not(.open) { display: none; }
+    #side { overflow-y: auto; }
+    #side > * { flex: none; }
+    #side header { padding: 8px 16px; }
+    #list { overflow: visible; }
+    .bar { position: sticky; top: 0; z-index: 1; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+    #tableView header { flex-wrap: wrap; gap: 4px 12px; padding: 8px 12px; }
+    #tableView h1 { flex: 1; }
+    #tableView .msg { order: 1; flex: 1 0 100%; font-size: 12px; }
+    #detail .close { position: sticky; top: 0; z-index: 1; justify-self: end; margin: -6px -6px -46px 0; width: 40px; height: 40px; padding: 0; }
+    #comments .by button { padding: 4px 8px; }
     #map { grid-row: 1; }
     #side { grid-row: 2; border-right: none; border-top: 1px solid var(--line); }
-    #detail { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 75%; border-radius: 12px 12px 0 0;
+    #detail { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 65%; border-radius: 12px 12px 0 0;
       padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   }
 </style>
@@ -112,15 +132,18 @@
       <span id="me"></span>
       <button id="logoutBtn">로그아웃</button>
     </header>
-    <button class="primary" id="tableBtn" style="margin:12px 16px 0">표로 비교하기</button>
+    <div class="bar">
+      <button class="primary" id="tableBtn">표로 비교하기</button>
+      <button class="toggle" id="addToggle" aria-expanded="false" aria-controls="addForm">+ 집 추가</button>
+    </div>
     <form id="addForm">
       <input id="fUrl" type="url" placeholder="매물 링크 (직방·다방·네이버부동산)" required>
       <input id="fTitle" placeholder="이름 (예: 망원동 투룸)" required>
       <input id="fAddr" placeholder="주소나 단지명 (예: 마포구 망원동 123)" required>
       <input id="fPrice" placeholder="가격 (예: 전세 3억 / 월세 1000/80)">
       <button class="primary" id="addBtn">지도에 추가</button>
-      <p id="formMsg" class="msg"></p>
     </form>
+    <p id="formMsg" class="msg" role="status"></p>
     <ul id="list"></ul>
   </aside>
   <div id="map"></div>
@@ -144,6 +167,7 @@
     <button id="shareBtn">공유 링크 복사</button>
   </div>
   <ul id="comments"></ul>
+  <button class="toggle" id="commentToggle" aria-expanded="false" aria-controls="commentForm">메모 남기기</button>
   <form id="commentForm">
     <textarea id="cText" rows="2" placeholder="메모·댓글 남기기 (예: 역까지 7분, 채광 좋음)" required></textarea>
     <button class="primary">남기기</button>
@@ -173,6 +197,28 @@ const auth = firebase.auth();
 const housesRef = firebase.firestore().collection("houses");
 
 let map, geocoder, places, markers = [], houses = new Map(), openId = null, fitted = false, unsub = null;
+
+// 최근 7일 안에 추가한 집은 NEW로 표시
+const isNew = (h) => Date.now() - h.createdAt < 7 * 24 * 60 * 60 * 1000;
+function titleNodes(h) {
+  if (!isNew(h)) return [h.title];
+  const b = document.createElement("span"); b.className = "new"; b.textContent = "NEW";
+  return [h.title, b];
+}
+const NEW_PIN = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44"><path d="M17 43C17 43 32 27 32 16.5A15 15 0 1 0 2 16.5C2 27 17 43 17 43Z" fill="#e0641a" stroke="#fff" stroke-width="2"/><text x="17" y="20.5" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#fff">NEW</text></svg>');
+
+// 휴대폰에서만 접히는 입력창. 컴퓨터 화면에선 항상 보임
+function setOpen(formId, btnId, on) {
+  $(formId).classList.toggle("open", on);
+  $(btnId).ariaExpanded = String(on);
+  $(btnId).textContent = on ? "입력창 닫기" : { addToggle: "+ 집 추가", commentToggle: "메모 남기기" }[btnId];
+}
+for (const [f, b] of [["addForm", "addToggle"], ["commentForm", "commentToggle"]])
+  $(b).onclick = () => {
+    const on = !$(f).classList.contains("open");
+    setOpen(f, b, on);
+    if (on) $(f).querySelector("input, textarea").focus();
+  };
 
 function sourceName(url) {
   try {
@@ -233,17 +279,19 @@ function render(snap) {
   const list = $("list");
   list.replaceChildren();
   const bounds = new kakao.maps.LatLngBounds();
+  const newPin = new kakao.maps.MarkerImage(NEW_PIN, new kakao.maps.Size(34, 44), { offset: new kakao.maps.Point(17, 43) });
 
   for (const [id, h] of houses) {
     const pos = new kakao.maps.LatLng(h.lat, h.lng);
-    const m = new kakao.maps.Marker({ map, position: pos, title: h.title });
+    const m = new kakao.maps.Marker({ map, position: pos, title: h.title,
+      ...(isNew(h) && { image: newPin, zIndex: 1 }) });
     kakao.maps.event.addListener(m, "click", () => openDetail(id));
     markers.push(m);
     bounds.extend(pos);
 
     const li = document.createElement("li");
     li.className = id === openId ? "active" : "";
-    const t = document.createElement("span"); t.className = "t"; t.textContent = h.title;
+    const t = document.createElement("span"); t.className = "t"; t.append(...titleNodes(h));
     const s = document.createElement("span"); s.className = "s";
     s.textContent = [h.price, sourceName(h.url), `메모 ${(h.comments || []).length}`].filter(Boolean).join(" · ");
     li.append(t, s);
@@ -253,7 +301,7 @@ function render(snap) {
   if (!houses.size) {
     const li = document.createElement("li");
     li.className = "s";
-    li.textContent = "아직 저장한 집이 없어. 위에 매물 링크랑 주소 넣어서 첫 집 추가해봐.";
+    li.textContent = "아직 저장한 집이 없어. 매물 링크랑 주소 넣어서 첫 집 추가해봐.";
     list.append(li);
   }
 
@@ -299,6 +347,7 @@ function openDetail(id, pan = true) {
 
 function closeDetail() {
   openId = null;
+  setOpen("commentForm", "commentToggle", false);
   $("detail").hidden = true;
   history.replaceState(null, "", location.pathname + location.search);
   document.querySelectorAll("#list li.active").forEach((li) => li.classList.remove("active"));
@@ -382,7 +431,7 @@ function renderTable() {
   tbody.replaceChildren(...rows.map(([id, h]) => {
     const tr = document.createElement("tr");
     const th = document.createElement("th"); th.scope = "row";
-    const name = document.createElement("button"); name.textContent = h.title;
+    const name = document.createElement("button"); name.append(...titleNodes(h));
     name.onclick = () => openDetail(id);
     th.append(name); tr.append(th);
     const linkTd = document.createElement("td");
@@ -462,6 +511,7 @@ $("addForm").onsubmit = async (e) => {
     });
     e.target.reset();
     msg.textContent = "추가했어.";
+    setOpen("addForm", "addToggle", false);
     openDetail(ref.id);
   } catch (err) {
     msg.className = "msg err"; msg.textContent = err.message;
@@ -480,6 +530,7 @@ $("commentForm").onsubmit = async (e) => {
     }),
   });
   $("cText").value = "";
+  setOpen("commentForm", "commentToggle", false);
 };
 
 $("shareBtn").onclick = async () => {
