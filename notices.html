@@ -151,7 +151,7 @@
   <h2 id="dTitle"></h2>
   <p class="msg" id="dMeta"></p>
   <p id="dVerdict"></p>
-  <table id="dUnits"><thead><tr><th>면적</th><th>금액</th><th>모집</th></tr></thead><tbody></tbody></table>
+  <table id="dUnits"><thead><tr><th>전용면적</th><th>금액</th><th>모집</th></tr></thead><tbody></tbody></table>
   <p id="dCommute"></p>
   <div id="dChecks"><h3>확인할 것</h3><ul></ul></div>
   <div class="row" id="dStatus" role="group" aria-label="우리 결정"></div>
@@ -209,7 +209,9 @@ const isNew = (h) => { const d = daysTo(h.posted); return d <= 0 && d >= -7; };
 const nameNodes = (h) => (isNew(h) ? [h.title, el("span", "NEW", "new")] : [h.title]);
 const money = (won) => won >= 10000 ? `${+(won / 10000).toFixed(2)}억` : `${won.toLocaleString()}만`;
 const price = (u) => u.rent ? `${money(u.deposit)} / 월 ${u.rent}만` : `전세 ${money(u.deposit)}`;
-const area = (u) => `${u.area}${u.areaTo ? "~" + u.areaTo : ""}㎡`; // 한 단지 안에서 면적이 여러 가지면 areaTo까지 적는다
+const range = (u, f) => f(u.area) + (u.areaTo ? "~" + f(u.areaTo) : ""); // 한 단지 안에서 면적이 여러 가지면 areaTo까지 적는다
+const pyeong = (m2) => Math.round(m2 / 3.3058); // 전용면적 기준. 분양 광고의 "24평형"(공급면적)과는 다르다.
+const area = (u) => `${range(u, String)}㎡(${range(u, pyeong)}평)`;
 const verdict = (h) => [`자격 ${h.verdict}`, h.score].filter(Boolean).join(" · ");
 const commute = (h) => (h.commute || []).map((c) => `${c.to} ${c.min}분`).join(" · ");
 const groupOf = (h) => h.status === "신청함" ? "applied" : h.status === "관심 없음" || daysTo(h.end) < 0 ? "past" : "open";
@@ -366,7 +368,7 @@ let sort = { i: null, dir: 1 };
 function renderTable() {
   const names = [...new Set([...homes.values()].flatMap((h) => (h.commute || []).map((c) => c.to)))];
   const cols = [
-    ["단지", (h) => h.title], ["공고", (h) => h.notice], ["면적(㎡)", (h, u) => (u.areaTo ? `${u.area}~${u.areaTo}` : u.area)],
+    ["단지", (h) => h.title], ["공고", (h) => h.notice], ["전용면적(㎡)", (h, u) => (u.areaTo ? range(u, String) : u.area)], ["평", (h, u) => (u.areaTo ? range(u, pyeong) : pyeong(u.area))],
     ["보증금(만원)", (h, u) => u.deposit], ["월세(만원)", (h, u) => u.rent || 0], ["모집", (h, u) => u.count],
     ...names.map((n) => [`${n}(분)`, (h) => h.commute?.find((c) => c.to === n)?.min ?? ""]),
     ["입주", (h) => h.moveIn || ""], ["접수 시작", (h) => h.start], ["자격", (h) => h.verdict], ["점수", (h) => h.score || ""], ["우리 결정", (h) => h.status || ""],
