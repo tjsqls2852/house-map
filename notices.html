@@ -40,6 +40,8 @@
   .pages { display: flex; gap: 16px; font-size: 16px; }
   .pages a { color: var(--muted); text-decoration: none; padding: 4px 0; }
   .pages a[aria-current] { color: var(--fg); font-weight: 700; border-bottom: 2px solid var(--accent); }
+  #side h1 { font-size: 16px; }
+  #listToggle { border: none; background: none; padding: 0; font-weight: 700; pointer-events: none; }
   #next { font-weight: 500; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .row > * { flex: 1; }
@@ -94,7 +96,13 @@
   #cmp tbody th button { border: none; background: none; padding: 0; text-align: left; font-weight: 500; }
 
   @media (max-width: 760px) {
-    #app { grid-template-columns: 1fr; grid-template-rows: 45% 55%; }
+    #app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+    #app.listOpen { grid-template-rows: 45% 55%; }
+    #app:not(.listOpen) :is(#checked, #filters, #tableBtn, #scroll) { display: none; }
+    #app:not(.listOpen) #side { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    #listToggle { pointer-events: auto; width: 100%; padding: 8px 0; text-align: left; }
+    #listToggle::after { content: " ▲"; font-size: 12px; color: var(--muted); }
+    .listOpen #listToggle::after { content: " ▼"; }
     #map { grid-row: 1; }
     #side { grid-row: 2; border-right: none; border-top: 1px solid var(--line); }
     #side header { padding: 10px 16px; gap: 8px; }
@@ -112,6 +120,7 @@
     <h1>나중에 들어갈 집</h1>
     <p class="msg">둘만 쓰는 지도야. Google 계정으로 로그인해줘.</p>
     <button id="loginBtn" class="primary">Google로 로그인</button>
+    <p class="msg">로그인 오류가 나면 이 주소를 크롬이나 사파리에서 직접 열어줘.</p>
     <p id="loginMsg" class="msg err" role="status"></p>
   </div>
 </div>
@@ -123,6 +132,7 @@
         <a href="index.html">바로 들어갈 집</a>
         <a href="notices.html" aria-current="page">나중에 들어갈 집</a>
       </nav>
+      <h1><button id="listToggle" aria-expanded="false" aria-controls="scroll">공고 단지</button></h1>
       <p id="next"></p>
       <p id="checked" class="msg"></p>
       <p id="msg" class="msg err" role="status"></p>
@@ -431,6 +441,14 @@ $("filters").onclick = (e) => {
   for (const b of $("filters").children) b.ariaPressed = String(b === e.target);
   render();
 };
+$("listToggle").onclick = () => {
+  const on = $("app").classList.toggle("listOpen");
+  $("listToggle").setAttribute("aria-expanded", on);
+  if (!map) return;
+  const center = map.getCenter();
+  map.relayout(); // 지도 칸 크기가 바뀌므로 다시 그리고 보던 곳을 유지한다
+  map.setCenter(center);
+};
 $("tableBtn").onclick = () => ($("tableView").hidden = false);
 $("mapBtn").onclick = () => ($("tableView").hidden = true);
 $("closeBtn").onclick = closeDetail;
@@ -441,8 +459,17 @@ $("commentForm").onsubmit = async (e) => {
   const by = auth.currentUser.displayName || auth.currentUser.email;
   if (await save(openId, { comments: firebase.firestore.FieldValue.arrayUnion({ by, text, at: Date.now() }) })) $("cText").value = "";
 };
-$("loginBtn").onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
-  .catch((e) => ($("loginMsg").textContent = "로그인 실패: " + e.message));
+$("loginBtn").onclick = () => {
+  // 카톡이나 Claude 같은 앱 안의 브라우저에서는 Google 로그인이 안 돼서 크롬이나 사파리로 넘긴다.
+  const ua = navigator.userAgent;
+  if (/KAKAOTALK|NAVER\(|Instagram|FBAN|FBAV|Line\/|; wv\)/i.test(ua) || (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua))) {
+    $("loginMsg").textContent = "이 앱 안에서는 로그인이 안 돼. 메뉴에서 '다른 브라우저로 열기'를 누르거나, 주소를 복사해 크롬이나 사파리에서 열어줘.";
+    if (/KAKAOTALK/i.test(ua)) location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href);
+    return;
+  }
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+    .catch((e) => ($("loginMsg").textContent = "로그인 실패: " + e.message));
+};
 
 auth.onAuthStateChanged((u) => {
   $("login").hidden = !!u;

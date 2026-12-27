@@ -131,6 +131,7 @@
     <h1>우리집 후보 지도</h1>
     <p class="msg">둘만 쓰는 지도야. Google 계정으로 로그인해줘.</p>
     <button id="loginBtn" class="primary">Google로 로그인</button>
+    <p class="msg">로그인 오류가 나면 이 주소를 크롬이나 사파리에서 직접 열어줘.</p>
     <p id="loginMsg" class="msg err"></p>
   </div>
 </div>
@@ -574,8 +575,17 @@ $("deleteBtn").onclick = async () => {
 };
 
 $("closeBtn").onclick = closeDetail;
-$("loginBtn").onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
-  .catch((e) => ($("loginMsg").textContent = "로그인 실패: " + e.message));
+$("loginBtn").onclick = () => {
+  // 카톡이나 Claude 같은 앱 안의 브라우저에서는 Google 로그인이 안 돼서 크롬이나 사파리로 넘긴다.
+  const ua = navigator.userAgent;
+  if (/KAKAOTALK|NAVER\(|Instagram|FBAN|FBAV|Line\/|; wv\)/i.test(ua) || (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua))) {
+    $("loginMsg").textContent = "이 앱 안에서는 로그인이 안 돼. 메뉴에서 '다른 브라우저로 열기'를 누르거나, 주소를 복사해 크롬이나 사파리에서 열어줘.";
+    if (/KAKAOTALK/i.test(ua)) location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href);
+    return;
+  }
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+    .catch((e) => ($("loginMsg").textContent = "로그인 실패: " + e.message));
+};
 $("logoutBtn").onclick = () => { unsub && unsub(); auth.signOut(); };
 
 auth.onAuthStateChanged((u) => {
